@@ -3,25 +3,24 @@
 ## 1. Project Brief (Phase 1: Ask)
 
 ### Primary Stakeholder
-* **Role & Team:** [Name or title of primary stakeholder, e.g., Head of Operations / Commercial & Customer Experience Lead]
-* **Context:** [One or two sentences explaining who owns the business area in Track A and why this analysis is needed now.]
+* **Role & Team:** Head of Retail & E-Commerce Operations
+* **Context:** Retail leadership needs a clear view of sales trends, product mix, and customer value before planning upcoming promotional campaigns and inventory allocation.
 
 ### Business Problem & Decision
-* **Business Problem:** [State the operational, financial, or customer issue in the Track A dataset that has not yet been analysed systematically.]
-* **Decision to Be Made:** [State the concrete action or decision the stakeholder will make from your findings—for example, whether to reallocate budget, change a workflow rule, or target specific segments.]
+* **Business Problem:** Sales, product, and customer records have not been analysed together systematically, making it unclear which products and regions drive sustainable growth or which customer segments are high-value versus at risk of churning.
+* **Decision to Be Made:** Decide where to target the next promotional campaign, which product categories and regions to prioritise for stock and growth focus, and how to re-engage at-risk customers without blanket discounting.
 
 ### Analytical Questions
-1. **Question 1 (Overview & Trend):** [Specific, measurable question tied to the stakeholder's decision.]
-2. **Question 2 (Breakdown & Comparison):** [Specific question comparing categories, channels, regions, or segments.]
-3. **Question 3 (Bottlenecks, Exceptions & Drivers):** [Specific question investigating delays, drop-offs, anomalies, errors, or cost drivers.]
-4. **Question 4 (Segment Comparison & Statistical Test):** [Specific question testing whether a meaningful difference exists across groups or time periods.]
-5. **Question 5 (Action & Prioritisation):** [Specific question showing where targeted intervention will have the highest impact.]
+1. **Revenue & Growth Trend:** How have monthly revenue, order volume, and average order value trended over time, and where are the strongest growth or seasonal peaks?
+2. **Product Mix & Regional Drivers:** Which product categories and regions contribute the highest share of revenue and orders, and which show high volume but weak order values or higher return/cancellation rates?
+3. **Customer Value & Risk (RFM):** How do customers segment across Recency, Frequency, and Monetary (RFM) value, and which segments represent top loyalists versus high-risk churn candidates?
+4. **Segment Differences (Statistical Test):** Is there a statistically significant difference in order value or spend across customer segments or regions?
+5. **Promotion & Retention Targeting:** Which specific customer segments and product/region combinations offer the highest return for targeted promotions or retention outreach?
 
 ### Success Criteria
-* **Analytical Completeness:** All 3–5 analytical questions above are answered using reproducible SQL and Python workflows, supported by a six-dimension data-quality audit, a cleaning log, and at least one interpreted statistical test.
-* **Decision Readiness:** Delivers clear, quantified recommendations and honest data limitations so the stakeholder can act confidently.
-* **Measurable Target:** [Define a concrete benchmark—for example, identifying the top drivers behind X% of volume/cost or setting a baseline KPI target to monitor after rollout.]
-
+* **Analytical Completeness:** All five analytical questions are answered with reproducible SQL and Python workflows, a six-dimension data-quality audit, a cleaning log, RFM segmentation, time-series analysis, and at least one interpreted statistical test.
+* **Decision Readiness:** Delivers specific, quantified recommendations with honest data limitations so leadership can act on campaign and inventory choices.
+* **Measurable Target:** Identify the top-performing and at-risk customer/product segments driving the majority of revenue or churn risk, and set baseline KPIs to monitor after rollout.
 ---
 
 ## 2. Key Findings
@@ -37,8 +36,8 @@
 ## 3. Tools & Stack
 * **Python:** `pandas`, `numpy`, `scipy`, `statsmodels`, `matplotlib`, `seaborn`, `openpyxl` (see `requirements.txt`)
 * **SQL & Database:** SQLite (`pd.read_sql`, `sql/queries.sql`)
-* **BI Dashboard & Spreadsheet:** [Looker Studio / Power BI / Tableau], Microsoft Excel (`reports/stakeholder_summary.xlsx`)
-* **Version Control & Notebooks:** Git, GitHub, [Google Colab / Jupyter Notebook / VS Code]
+* **BI Dashboard & Spreadsheet:** Looker Studio / Power BI / Tableau, Microsoft Excel (`reports/stakeholder_summary.xlsx`)
+* **Version Control & Notebooks:** Git, GitHub, Google Colab / Jupyter Notebook / VS Code
 
 ---
 
