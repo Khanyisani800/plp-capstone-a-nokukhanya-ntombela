@@ -24,12 +24,11 @@
 ---
 
 ## 2. Key Findings
-* *Update after completing Phases 3–5:*
-  * **Finding 1:** [Headline takeaway + exact figure from the analysis.]
-  * **Finding 2:** [Second key pattern across segments, categories, or time.]
-  * **Finding 3:** [Statistical test result and practical business meaning.]
-  * **Key Recommendations:** [Summary of specific, quantified actions and expected business impact.]
-  * **Limitations:** [Key data gaps, assumptions, or scope constraints.]
+* **Finding 1 (Revenue & Category Drivers):** Across 6,174 cleaned order rows (from 6,245 raw rows across 1,200 cleaned customers), **Electronics** leads gross revenue at 5,641,989.69 (1,250 line items; 3,763 units; average unit price 1,499.76), while **Beauty & Personal Care** (3,835 units; avg unit price 322.52) and **Groceries & Pantry** (3,632 units; avg unit price 196.30) move high unit volumes at lower average prices and show 194 and 176 cancelled/returned items respectively.
+* **Finding 2 (RFM Customer Value & Churn Risk):** **Champions / Loyal** (491 of 1,200 customers) drive 6,660,096.99 in monetary value (averaging 6.68 orders, 13,564.35 spend, and 68.73 days recency), while **At-Risk High Value** (99 customers; 766,221.75 total monetary value; 5.10 average orders) have gone an average of 224.58 days without ordering and **Standard / Occasional** (557 customers; 2,536,973.13 total) average 216.17 days recency.
+* **Finding 3 (Statistical Segment / Regional Comparison):** Tested customer total spend across regions using a Kruskal-Wallis test in `notebooks/02_eda_analysis.ipynb` (`H = [insert H]`, `p = [insert p]`), pairing regional revenue/order patterns from `sql/queries.sql` with RFM segment tiers to separate high-value repeat buyers from dormant accounts.
+* **Key Recommendations:** Launch a targeted win-back offer for the 99 **At-Risk High Value** customers (766,221.75 combined spend; ~225 days inactive) rather than broad discounting, bundle or cross-sell higher-margin add-ons with high-volume **Beauty & Personal Care** and **Groceries & Pantry** orders, and protect stock availability on **Electronics**.
+* **Limitations:** Analysis uses synthetic retail data (1,215 raw customers and 6,245 raw orders) with imputed missing prices/regions, capped 99th-percentile unit prices, a late-2026 reference cutoff (`2026-12-08`) with sparse December 2026 orders, and 1 residual duplicate order row flagged in the post-cleaning uniqueness check.
 
 ---
 
