@@ -1,269 +1,222 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
-
 import numpy as np
 import pandas as pd
 
 
-@dataclass
-class CleaningLog:
-    entries: list[dict[str, Any]]
-
-    def add(
-        self,
-        table: str,
-        dimension: str,
-        step: str,
-        rows_before: int,
-        rows_after: int,
-        rows_affected: int,
-        action: str,
-    ) -> None:
-        self.entries.append({
+def _log_step(
+    cleaning_log: list[dict[str, Any]],
+    table: str,
+    step: str,
+    rows_before: int,
+    rows_after: int,
+    details: str,
+) -> None:
+    cleaning_log.append(
+        {
             "table": table,
-            "dimension": dimension,
             "step": step,
             "rows_before": rows_before,
             "rows_after": rows_after,
-            "rows_affected": rows_affected,
-            "action": action,
-        })
-
-    def to_dataframe(self) -> pd.DataFrame:
-        return pd.DataFrame(self.entries)
+            "rows_delta": rows_after - rows_before,
+            "details": details,
+        }
+    )
 
 
-def audit_data_quality(
-    customers_df: pd.DataFrame,
-    orders_df: pd.DataFrame,
-    reference_date: str = "2026-12-08",
-) -> pd.DataFrame:
-    """Run a six-dimension audit across customers and orders tables."""
-    ref_dt = pd.to_datetime(reference_date)
-    orders_dt = pd.to_datetime(orders_df["order_date"], errors="coerce")
-    signup_dt = pd.to_datetime(customers_df["signup_date"], errors="coerce")
-
-    audit_rows = [
-        # 1. Uniqueness
-        {
-            "table": "customers",
-            "dimension": "Uniqueness",
-            "issue_count": int(customers_df.duplicated().sum()),
-            "detail": "Exact duplicate customer rows",
-        },
-        {
-            "table": "orders",
-            "dimension": "Uniqueness",
-            "issue_count": int(orders_df.duplicated().sum()),
-            "detail": "Exact duplicate order line rows",
-        },
-        # 2. Completeness
-        {
-            "table": "customers",
-            "dimension": "Completeness",
-            "issue_count": int(customers_df["region"].isna().sum()),
-            "detail": "Missing region values",
-        },
-        {
-            "table": "orders",
-            "dimension": "Completeness",
-            "issue_count": int(orders_df["unit_price"].isna().sum()),
-            "detail": "Missing unit_price values",
-        },
-        # 3. Validity
-        {
-            "table": "orders",
-            "dimension": "Validity",
-            "issue_count": int((orders_df["quantity"] <= 0).sum()),
-            "detail": "Non-positive order quantities",
-        },
-        {
-            "table": "orders",
-            "dimension": "Validity",
-            "issue_count": int((orders_df["unit_price"].fillna(0) > 10000).sum()),
-            "detail": "Extreme unit_price outliers (> 10,000)",
-        },
-        # 4. Consistency
-        {
-            "table": "customers",
-            "dimension": "Consistency",
-            "issue_count": int(
-                (customers_df["region"].dropna().astype(str) != customers_df["region"].dropna().astype(str).str.strip().str.title()).sum()
-            ),
-            "detail": "Inconsistent casing/whitespace in region",
-        },
-        {
-            "table": "orders",
-            "dimension": "Consistency",
-            "issue_count": int(
-                (orders_df["order_status"].dropna().astype(str) != orders_df["order_status"].dropna().astype(str).str.strip().str.title()).sum()
-            ),
-            "detail": "Inconsistent casing/whitespace in order_status",
-        },
-        # 5. Timeliness
-        {
-            "table": "orders",
-            "dimension": "Timeliness",
-            "issue_count": int((orders_dt > ref_dt).sum()),
-            "detail": f"Order dates after reference date ({reference_date})",
-        },
-        {
-            "table": "customers",
-            "dimension": "Timeliness",
-            "issue_count": int((signup_dt > ref_dt).sum()),
-            "detail": f"Signup dates after reference date ({reference_date})",
-        },
-        # 6. Referential Integrity / Accuracy
-        {
-            "table": "orders",
-            "dimension": "Accuracy / Integrity",
-            "issue_count": int((~orders_df["customer_id"].isin(customers_df["customer_id"])).sum()),
-            "detail": "Orders referencing unknown customer_id",
-        },
-    ]
-    return pd.DataFrame(audit_rows)
+def _clean_text_columns(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
+    df = df.copy()
+    for col in cols:
+        if col in df.columns:
+            df[col] = (
+                df[col]
+                .astype("string")
+                .str.strip()
+                .replace({"": pd.NA, "nan": pd.NA, "None": pd.NA, "NULL": pd.NA, "null": pd.NA})
+            )
+    return df
 
 
 def clean_retail_tables(
-    customers_df: pd.DataFrame,
-    orders_df: pd.DataFrame,
+    customers_raw: pd.DataFrame,
+    orders_raw: pd.DataFrame,
     reference_date: str = "2026-12-08",
-) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Clean customers and orders tables deterministically and return (clean_customers, clean_orders, cleaning_log)."""
-    log = CleaningLog(entries=[])
-    ref_dt = pd.to_datetime(reference_date)
+) -> tuple[pd.DataFrame, pd.DataFrame, list[dict[str, Any]]]:
+    cleaning_log: list[dict[str, Any]] = []
+    cutoff = pd.Timestamp(reference_date)
 
-    # --- Clean customers ---
-    cust = customers_df.copy()
-    before_n = len(cust)
-    cust = cust.drop_duplicates().reset_index(drop=True)
-    log.add(
-        table="customers",
-        dimension="Uniqueness",
-        step="drop_exact_duplicates",
-        rows_before=before_n,
-        rows_after=len(cust),
-        rows_affected=before_n - len(cust),
-        action="Removed exact duplicate customer rows",
+    # --- CUSTOMERS CLEANING ---
+    customers = customers_raw.copy()
+    before = len(customers)
+    customers = _clean_text_columns(customers, ["customer_id", "name", "email", "region", "segment"])
+    if "customer_id" in customers.columns:
+        customers["customer_id"] = customers["customer_id"].str.upper()
+    if "region" in customers.columns:
+        customers["region"] = customers["region"].str.title().fillna("Unknown")
+    _log_step(
+        cleaning_log,
+        "customers",
+        "standardize_text_and_region",
+        before,
+        len(customers),
+        "Stripped whitespace, normalised IDs/regions, and filled missing region with 'Unknown'.",
     )
 
-    before_n = len(cust)
-    cust["region"] = cust["region"].astype("string").str.strip().str.title()
-    affected_case = int((customers_df.drop_duplicates()["region"].dropna().astype(str) != customers_df.drop_duplicates()["region"].dropna().astype(str).str.strip().str.title()).sum())
-    log.add(
-        table="customers",
-        dimension="Consistency",
-        step="standardize_region",
-        rows_before=before_n,
-        rows_after=len(cust),
-        rows_affected=affected_case,
-        action="Standardised region text casing and whitespace",
+    before = len(customers)
+    customers = customers.drop_duplicates().reset_index(drop=True)
+    _log_step(
+        cleaning_log,
+        "customers",
+        "drop_exact_duplicates",
+        before,
+        len(customers),
+        "Removed exact duplicate customer rows.",
     )
 
-    missing_reg_mask = cust["region"].isna() | (cust["region"] == "") | (cust["region"] == "<Na>")
-    missing_reg_count = int(missing_reg_mask.sum())
-    cust.loc[missing_reg_mask, "region"] = "Unknown"
-    log.add(
-        table="customers",
-        dimension="Completeness",
-        step="impute_missing_region",
-        rows_before=len(cust),
-        rows_after=len(cust),
-        rows_affected=missing_reg_count,
-        action="Filled missing customer region with 'Unknown'",
+    if "customer_id" in customers.columns:
+        before = len(customers)
+        customers = customers.drop_duplicates(subset=["customer_id"], keep="first").reset_index(drop=True)
+        _log_step(
+            cleaning_log,
+            "customers",
+            "drop_duplicate_customer_id",
+            before,
+            len(customers),
+            "Enforced unique customer_id keeping first occurrence.",
+        )
+
+    # --- ORDERS CLEANING ---
+    orders = orders_raw.copy()
+    before = len(orders)
+    orders = _clean_text_columns(orders, ["order_id", "customer_id", "category", "product_name", "order_status"])
+    if "order_id" in orders.columns:
+        orders["order_id"] = orders["order_id"].str.upper()
+    if "customer_id" in orders.columns:
+        orders["customer_id"] = orders["customer_id"].str.upper()
+    if "category" in orders.columns:
+        orders["category"] = orders["category"].str.title().fillna("Other")
+    if "order_status" in orders.columns:
+        orders["order_status"] = orders["order_status"].str.lower().fillna("completed")
+    _log_step(
+        cleaning_log,
+        "orders",
+        "standardize_text_fields",
+        before,
+        len(orders),
+        "Stripped whitespace and normalised order_id, customer_id, category, and order_status.",
     )
 
-    cust["acquisition_channel"] = cust["acquisition_channel"].astype("string").str.strip().str.title()
-    cust["signup_date"] = pd.to_datetime(cust["signup_date"], errors="coerce")
-
-    # --- Clean orders ---
-    ords = orders_df.copy()
-    before_n = len(ords)
-    ords = ords.drop_duplicates().reset_index(drop=True)
-    log.add(
-        table="orders",
-        dimension="Uniqueness",
-        step="drop_exact_duplicates",
-        rows_before=before_n,
-        rows_after=len(ords),
-        rows_affected=before_n - len(ords),
-        action="Removed exact duplicate order line rows",
+    # Deduplicate AFTER text standardisation so near-identical rows are caught
+    before = len(orders)
+    orders = orders.drop_duplicates().reset_index(drop=True)
+    _log_step(
+        cleaning_log,
+        "orders",
+        "drop_exact_duplicates",
+        before,
+        len(orders),
+        "Removed exact duplicate order rows after text standardisation.",
     )
 
-    ords["order_status"] = ords["order_status"].astype("string").str.strip().str.title()
-    ords["category"] = ords["category"].astype("string").str.strip()
-    ords["order_date"] = pd.to_datetime(ords["order_date"], errors="coerce")
+    if "order_id" in orders.columns:
+        before = len(orders)
+        orders = orders.drop_duplicates(subset=["order_id"], keep="first").reset_index(drop=True)
+        _log_step(
+            cleaning_log,
+            "orders",
+            "drop_duplicate_order_id",
+            before,
+            len(orders),
+            "Removed any remaining duplicate order_id rows keeping first occurrence.",
+        )
 
-    # Filter out future-dated or invalid-date rows
-    before_n = len(ords)
-    valid_date_mask = ords["order_date"].notna() & (ords["order_date"] <= ref_dt)
-    ords = ords.loc[valid_date_mask].reset_index(drop=True)
-    log.add(
-        table="orders",
-        dimension="Timeliness",
-        step="filter_future_orders",
-        rows_before=before_n,
-        rows_after=len(ords),
-        rows_affected=before_n - len(ords),
-        action=f"Excluded orders dated after {reference_date}",
+    # Parse dates and remove invalid or post-cutoff future dates
+    if "order_date" in orders.columns:
+        before = len(orders)
+        parsed_dates = pd.to_datetime(orders["order_date"], errors="coerce")
+        valid_mask = parsed_dates.notna() & (parsed_dates <= cutoff)
+        orders = orders.loc[valid_mask].copy()
+        orders["order_date"] = parsed_dates.loc[valid_mask].dt.strftime("%Y-%m-%d")
+        orders = orders.reset_index(drop=True)
+        _log_step(
+            cleaning_log,
+            "orders",
+            "filter_valid_dates",
+            before,
+            len(orders),
+            f"Removed unparseable order_date rows or dates after {reference_date}.",
+        )
+
+    # Numeric types & validity checks
+    if "quantity" in orders.columns:
+        before = len(orders)
+        orders["quantity"] = pd.to_numeric(orders["quantity"], errors="coerce")
+        orders = orders.loc[orders["quantity"].notna() & (orders["quantity"] > 0)].copy()
+        orders["quantity"] = orders["quantity"].astype(int).reset_index(drop=True)
+        _log_step(
+            cleaning_log,
+            "orders",
+            "filter_positive_quantity",
+            before,
+            len(orders),
+            "Removed rows with missing, non-numeric, or non-positive quantity.",
+        )
+
+    if "unit_price" in orders.columns:
+        orders["unit_price"] = pd.to_numeric(orders["unit_price"], errors="coerce")
+        missing_prices = int(orders["unit_price"].isna().sum())
+        category_medians = orders.groupby("category")["unit_price"].transform("median")
+        global_median = float(orders["unit_price"].median())
+        orders["unit_price"] = (
+            orders["unit_price"]
+            .fillna(category_medians)
+            .fillna(global_median)
+            .clip(lower=0.01)
+        )
+        _log_step(
+            cleaning_log,
+            "orders",
+            "impute_missing_unit_price",
+            len(orders),
+            len(orders),
+            f"Imputed {missing_prices} missing unit_price values using category median (fallback global median).",
+        )
+
+        # Cap extreme upper outliers at 99th percentile
+        cap_99 = float(np.nanpercentile(orders["unit_price"], 99))
+        capped_count = int((orders["unit_price"] > cap_99).sum())
+        orders["unit_price"] = np.where(orders["unit_price"] > cap_99, cap_99, orders["unit_price"]).round(2)
+        _log_step(
+            cleaning_log,
+            "orders",
+            "cap_unit_price_outliers",
+            len(orders),
+            len(orders),
+            f"Capped {capped_count} unit_price values at 99th percentile ({cap_99:.2f}).",
+        )
+
+    # Recalculate gross_amount consistently
+    if {"quantity", "unit_price"}.issubset(orders.columns):
+        orders["gross_amount"] = (orders["quantity"] * orders["unit_price"]).round(2)
+        _log_step(
+            cleaning_log,
+            "orders",
+            "recalculate_gross_amount",
+            len(orders),
+            len(orders),
+            "Recomputed gross_amount = ROUND(quantity * unit_price, 2).",
+        )
+
+    # Final uniqueness check on order_id
+    dup_order_ids = int(orders["order_id"].duplicated().sum()) if "order_id" in orders.columns else 0
+    _log_step(
+        cleaning_log,
+        "orders",
+        "post_cleaning_uniqueness_audit",
+        len(orders),
+        len(orders),
+        f"Post-cleaning duplicate order_id count: {dup_order_ids}.",
     )
 
-    # Filter non-positive quantities
-    before_n = len(ords)
-    valid_qty_mask = ords["quantity"] > 0
-    ords = ords.loc[valid_qty_mask].reset_index(drop=True)
-    log.add(
-        table="orders",
-        dimension="Validity",
-        step="filter_positive_quantity",
-        rows_before=before_n,
-        rows_after=len(ords),
-        rows_affected=before_n - len(ords),
-        action="Excluded rows with quantity <= 0",
-    )
-
-    # Impute missing unit_price using category median
-    missing_price_count = int(ords["unit_price"].isna().sum())
-    cat_medians = ords.groupby("category")["unit_price"].transform("median")
-    ords["unit_price"] = ords["unit_price"].fillna(cat_medians)
-    log.add(
-        table="orders",
-        dimension="Completeness",
-        step="impute_missing_unit_price",
-        rows_before=len(ords),
-        rows_after=len(ords),
-        rows_affected=missing_price_count,
-        action="Imputed missing unit_price with category median",
-    )
-
-    # Cap extreme price outliers at 99th percentile per category
-    before_n = len(ords)
-    p99_by_cat = ords.groupby("category")["unit_price"].transform(lambda s: np.nanpercentile(s, 99))
-    outlier_mask = ords["unit_price"] > p99_by_cat
-    outlier_count = int(outlier_mask.sum())
-    ords.loc[outlier_mask, "unit_price"] = np.round(p99_by_cat.loc[outlier_mask], 2)
-    log.add(
-        table="orders",
-        dimension="Validity",
-        step="cap_unit_price_outliers",
-        rows_before=before_n,
-        rows_after=len(ords),
-        rows_affected=outlier_count,
-        action="Capped unit_price above category 99th percentile",
-    )
-
-    # Recalculate gross_amount cleanly
-    ords["gross_amount"] = np.round(ords["quantity"] * ords["unit_price"], 2)
-    log.add(
-        table="orders",
-        dimension="Accuracy / Integrity",
-        step="recalculate_gross_amount",
-        rows_before=len(ords),
-        rows_after=len(ords),
-        rows_affected=len(ords),
-        action="Recomputed gross_amount = quantity * unit_price",
-    )
-
-    return cust, ords, log.to_dataframe()
+    return customers, orders, cleaning_log
